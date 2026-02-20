@@ -1,0 +1,285 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  EDITOR
+  VIEWER
+}
+
+enum Platform {
+  INSTAGRAM
+  YOUTUBE
+  LINKEDIN
+}
+
+enum PostStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  FAILED
+}
+
+enum AssetType {
+  IMAGE
+  VIDEO
+  AUDIO
+  DOCUMENT
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  passwordHash  String?
+  avatarUrl     String?
+  emailVerified DateTime?
+  timezone      String    @default("UTC")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  memberships   WorkspaceMember[]
+  accounts      Account[]
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Workspace {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  avatarUrl   String?
+  plan        String   @default("free")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  members     WorkspaceMember[]
+  channels    Channel[]
+  posts       Post[]
+  assets      Asset[]
+  contentGroups ContentGroup[]
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id          String    @id @default(cuid())
+  role        Role      @default(EDITOR)
+  joinedAt    DateTime  @default(now())
+  userId      String
+  workspaceId String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@unique([userId, workspaceId])
+  @@map("workspace_members")
+}
+
+model Channel {
+  id              String    @id @default(cuid())
+  platform        Platform
+  platformAccountId String
+  name            String
+  handle          String?
+  avatarUrl       String?
+  accessToken     String
+  refreshToken    String?
+  tokenExpiresAt  DateTime?
+  scopes          String[]
+  isActive        Boolean   @default(true)
+  needsReauth     Boolean   @default(false)
+  metadata        Json?
+  workspaceId     String
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  posts           PostChannel[]
+  analyticsSnapshots AnalyticsSnapshot[]
+  channelMetrics  ChannelMetricDaily[]
+  @@unique([platform, platformAccountId, workspaceId])
+  @@map("channels")
+}
+
+model ContentGroup {
+  id          String    @id @default(cuid())
+  name        String?
+  workspaceId String
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  posts       Post[]
+  @@map("content_groups")
+}
+
+model Post {
+  id              String      @id @default(cuid())
+  status          PostStatus  @default(DRAFT)
+  content         Json
+  scheduledAt     DateTime?
+  publishedAt     DateTime?
+  contentGroupId  String?
+  workspaceId     String
+  createdById     String?
+  approvedById    String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  workspace       Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  contentGroup    ContentGroup? @relation(fields: [contentGroupId], references: [id])
+  channels        PostChannel[]
+  postAssets      PostAsset[]
+  aiGenerations   AiGeneration[]
+  @@index([workspaceId, status])
+  @@index([scheduledAt])
+  @@map("posts")
+}
+
+model PostChannel {
+  id              String    @id @default(cuid())
+  postId          String
+  channelId       String
+  platformPostId  String?
+  status          PostStatus @default(DRAFT)
+  publishedAt     DateTime?
+  errorMessage    String?
+  platformContent Json?
+  post            Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  channel         Channel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  analyticsSnapshots AnalyticsSnapshot[]
+  @@unique([postId, channelId])
+  @@map("post_channels")
+}
+
+model Asset {
+  id          String    @id @default(cuid())
+  fileName    String
+  mimeType    String
+  size        Int
+  type        AssetType
+  url         String
+  thumbnailUrl String?
+  width       Int?
+  height      Int?
+  duration    Float?
+  tags        String[]
+  metadata    Json?
+  version     Int       @default(1)
+  workspaceId String
+  uploadedById String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  postAssets  PostAsset[]
+  variants    AssetVariant[]
+  @@index([workspaceId, type])
+  @@map("assets")
+}
+
+model AssetVariant {
+  id          String    @id @default(cuid())
+  assetId     String
+  platform    Platform
+  url         String
+  mimeType    String
+  width       Int?
+  height      Int?
+  size        Int
+  metadata    Json?
+  asset       Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  @@map("asset_variants")
+}
+
+model PostAsset {
+  id      String @id @default(cuid())
+  postId  String
+  assetId String
+  order   Int    @default(0)
+  post    Post   @relation(fields: [postId], references: [id], onDelete: Cascade)
+  asset   Asset  @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  @@unique([postId, assetId])
+  @@map("post_assets")
+}
+
+model AnalyticsSnapshot {
+  id              String    @id @default(cuid())
+  postChannelId   String
+  channelId       String
+  platform        Platform
+  capturedAt      DateTime
+  reach           BigInt?
+  impressions     BigInt?
+  viewsTotal      BigInt?
+  viewsSubscriber BigInt?
+  viewsNonSubscriber BigInt?
+  likes           BigInt?
+  comments        BigInt?
+  shares          BigInt?
+  saves           BigInt?
+  avgViewDurationSec Float?
+  watchTimeSec    BigInt?
+  ctr             Float?
+  followerDelta   Int?
+  rawPayload      Json?
+  postChannel     PostChannel @relation(fields: [postChannelId], references: [id], onDelete: Cascade)
+  channel         Channel     @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  createdAt       DateTime    @default(now())
+  @@index([postChannelId, capturedAt(sort: Desc)])
+  @@index([channelId, capturedAt(sort: Desc)])
+  @@map("analytics_snapshots")
+}
+
+model ChannelMetricDaily {
+  id              String    @id @default(cuid())
+  channelId       String
+  metricDate      DateTime  @db.Date
+  platform        Platform
+  followersTotal  BigInt?
+  followersGained BigInt?
+  followersLost   BigInt?
+  totalReach      BigInt?
+  totalImpressions BigInt?
+  totalEngagement BigInt?
+  totalViews      BigInt?
+  avgEngagementRate Float?
+  demographics    Json?
+  channel         Channel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  createdAt       DateTime  @default(now())
+  @@unique([channelId, metricDate])
+  @@map("channel_metrics_daily")
+}
+
+model AiGeneration {
+  id              String    @id @default(cuid())
+  postId          String?
+  workspaceId     String
+  templateName    String
+  inputParams     Json
+  outputVariants  Json
+  selectedVariant Int?
+  userEdited      Boolean   @default(false)
+  editedContent   String?
+  tokensUsed      Json?
+  latencyMs       Int?
+  modelUsed       String?
+  createdAt       DateTime  @default(now())
+  post            Post?     @relation(fields: [postId], references: [id])
+  @@index([workspaceId, createdAt(sort: Desc)])
+  @@map("ai_generations")
+}
