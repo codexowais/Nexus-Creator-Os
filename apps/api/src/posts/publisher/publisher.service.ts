@@ -45,7 +45,7 @@ export class PublisherService {
         this.logger.error(`Failed to publish to ${postChannel.channel.platform}:`, err);
         await this.prisma.postChannel.update({
           where: { id: postChannel.id },
-          data: { status: PostStatus.FAILED, errorMessage: String(err) },
+          data: { status: PostStatus.FAILED, errorMessage: err instanceof Error ? err.message : String(err) },
         });
       }
     }

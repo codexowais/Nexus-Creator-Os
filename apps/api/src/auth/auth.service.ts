@@ -53,9 +53,11 @@ export class AuthService {
   }
 
   async refresh(refreshToken: string) {
+    const refreshSecret = process.env.JWT_REFRESH_SECRET;
+    if (!refreshSecret) throw new Error('JWT_REFRESH_SECRET environment variable is required');
     try {
       const payload = this.jwtService.verify<{ sub: string; email: string }>(refreshToken, {
-        secret: process.env.JWT_REFRESH_SECRET ?? 'default-refresh-secret',
+        secret: refreshSecret,
       });
       const user = await this.prisma.user.findUnique({ where: { id: payload.sub } });
       if (!user) throw new UnauthorizedException();
@@ -80,14 +82,18 @@ export class AuthService {
   }
 
   private generateTokens(user: User) {
+    const accessSecret = process.env.JWT_ACCESS_SECRET;
+    const refreshSecret = process.env.JWT_REFRESH_SECRET;
+    if (!accessSecret) throw new Error('JWT_ACCESS_SECRET environment variable is required');
+    if (!refreshSecret) throw new Error('JWT_REFRESH_SECRET environment variable is required');
     const payload = { sub: user.id, email: user.email };
     return {
       accessToken: this.jwtService.sign(payload, {
-        secret: process.env.JWT_ACCESS_SECRET ?? 'default-secret',
+        secret: accessSecret,
         expiresIn: process.env.JWT_ACCESS_EXPIRY ?? '15m',
       }),
       refreshToken: this.jwtService.sign(payload, {
-        secret: process.env.JWT_REFRESH_SECRET ?? 'default-refresh-secret',
+        secret: refreshSecret,
         expiresIn: process.env.JWT_REFRESH_EXPIRY ?? '7d',
       }),
     };
